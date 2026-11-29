@@ -59,8 +59,33 @@ function rowMatchesClass(row) {
   const gradeMatch = new RegExp(`(^|[^A-Z0-9])${grade}([^A-Z0-9]|$)`).test(raw) || norm(raw).startsWith(g + m) || norm(raw).includes('KLS' + norm('SMK-' + grade + '-' + major));
   return gradeMatch && text.includes(m);
 }
+function todayJakartaDate() {
+  // Gunakan tanggal Indonesia (WIB), bukan zona waktu perangkat siswa.
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+
+  const values = {};
+  parts.forEach(part => {
+    if (part.type !== 'literal') {
+      values[part.type] = part.value;
+    }
+  });
+
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 function rowsForCurrentClass() {
-  return scheduleRows.filter(rowMatchesClass);
+  const today = todayJakartaDate();
+
+  return scheduleRows.filter(row =>
+    rowMatchesClass(row) &&
+    String(row.tanggal || '').trim() === today &&
+    String(row.status || '').trim().toUpperCase() === 'AKTIF'
+  );
 }
 function rowsForSubject(name) {
   return rowsForCurrentClass().filter(row =>
@@ -136,7 +161,7 @@ async function renderSubjects() {
   if(!gradeInfo.majors.includes(major)){list.append(emptyState('Jurusan tidak tersedia untuk tingkat ini.'));return;}
   if(!await loadScheduleJson()){list.append(emptyState(scheduleLoadError));return;}
   const rows=rowsForCurrentClass();
-  if(!rows.length){list.append(emptyState(`Belum ada jadwal untuk ${gradeInfo.label} ${major}. Pastikan kelas dan jurusan pada Admin Pusat sudah sesuai, lalu terbitkan jadwal kembali.`));return;}
+  if(!rows.length){list.append(emptyState(`Belum ada jadwal aktif untuk ${gradeInfo.label} ${major} hari ini (${formatDate(todayJakartaDate())} WIB). Pastikan tanggal, status, kelas, dan jurusan pada Admin Pusat sudah sesuai.`));return;}
   const names=unique(rows.map(r=>r.mapel)).sort((a,b)=>a.localeCompare(b,'id'));
   names.forEach((name,i)=>{const a=document.createElement('a');a.className='subject-link';a.href=`akses-ujian.html?kelas=${enc(grade)}&jurusan=${enc(major)}&mapel=${enc(name)}`;const icon=document.createElement('span');icon.className='subject-icon';icon.textContent=['▤','∑','A','⚗','◈','⌘'][i%6];const content=document.createElement('span');content.style.flex='1';const title=document.createElement('b');title.textContent=name;const summary=document.createElement('small');summary.textContent=subjectSummary(rows.filter(r=>r.mapel===name));summary.style.display='block';summary.style.marginTop='4px';summary.style.fontSize='11px';summary.style.color='var(--muted)';content.append(title,summary);const arrow=document.createElement('span');arrow.className='arrow';arrow.textContent='→';a.append(icon,content,arrow);list.append(a);});
 }
@@ -148,7 +173,7 @@ async function renderExam() {
   if(!await loadScheduleJson()){panel.append(emptyState(scheduleLoadError));return;}
   if(!subjectName){panel.append(emptyState('Silakan kembali dan pilih mata pelajaran dari daftar.'));return;}
   const relevant=rowsForSubject(subjectName).sort(compareSchedule);
-  if(!relevant.length){panel.append(emptyState(`Belum ada jadwal untuk ${subjectName} pada ${gradeInfo.label} ${major}.`));return;}
+  if(!relevant.length){panel.append(emptyState(`Belum ada jadwal aktif untuk ${subjectName} pada ${gradeInfo.label} ${major} hari ini (${formatDate(todayJakartaDate())} WIB).`));return;}
   relevant.forEach(row=>{const card=document.createElement('div');card.className='schedule-item';const url=String(row.link_ujian||'').trim(),validUrl=/^https?:\/\//i.test(url);const status=document.createElement('div');status.className=`exam-status ${validUrl?'available':'pending'}`;const dot=document.createElement('span');dot.className='status-dot';status.append(dot,document.createTextNode(validUrl?'Link ujian tersedia':'Link belum tersedia'));const heading=document.createElement('h2');heading.textContent=subjectName;const detail=document.createElement('p');detail.textContent=rowSummary(row);card.append(status,heading,detail);if(validUrl){const link=document.createElement('a');link.className='button button-orange';link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Buka Ujian →';card.append(link);}else{const note=document.createElement('p');note.textContent='Jadwal sudah terdaftar, tetapi link ujian belum diaktifkan. Silakan hubungi guru atau pengawas ujian.';card.append(note);}panel.append(card);});
 }
 function setupSidebar() {
